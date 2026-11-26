@@ -6,7 +6,7 @@
 <title>Göz → Lale</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; user-select: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-  canvas { display: block; width: 100vw; height: 100vh; cursor: grab; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
   canvas:active { cursor: grabbing; }
 
   #btnReplay {
@@ -617,12 +617,13 @@
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     mctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
-    fs = clamp(Math.min(W, H) / 88, 7.2, 11.0);
+    const isPortrait = W < H;
+    fs = isPortrait ? clamp(W / 64, 5.0, 10.2) : clamp(Math.min(W, H) / 88, 7.2, 11.0);
     ctx.font = `bold ${fs}px Menlo, Consolas, "Courier New", monospace`;
     cellW = ctx.measureText('M').width * 0.96;
     cellH = fs * 1.05;
     cols = Math.min(176, Math.floor(W / cellW));
-    rows = Math.min(96, Math.floor(H / cellH));
+    rows = Math.min(isPortrait ? 140 : 96, Math.floor(H / cellH));
     offX = (W - cols * cellW) * 0.5;
     offY = (H - rows * cellH) * 0.5;
     buildBg();
@@ -968,7 +969,10 @@
     // 2) Üst Katman: Fotogerçekçi Koyu Kahve ASCII Göz + Göz Bebeği Uzay Tüneli
     if (eyeVisible) {
       const gridH = rows * cellH;
-      const pupilPxR = PUPIL_R * zoom * (gridH * 0.5);
+      const aspect = (cols * cellW) / gridH;
+      // Dikey (telefon) ekranlarda gözün tüm genişliğini (iç-dış köşeler, kaş, kirpik) eksiksiz sığdır!
+      const eyeFit = aspect < 1.34 ? (1.34 / aspect) : 1;
+      const pupilPxR = PUPIL_R * zoom * (gridH * 0.5) / eyeFit;
       ctx.save();
       ctx.fillStyle = '#000';
       ctx.beginPath();
@@ -1012,14 +1016,17 @@
       ctx.font = `bold ${fs}px Menlo, Consolas, "Courier New", monospace`;
       ctx.textBaseline = 'top';
       ctx.textAlign = 'left';
-      const aspect = (cols * cellW) / (rows * cellH);
-      const invZoom = 1 / zoom;
+      const invZoom = eyeFit / zoom;
       const eyeFade = 1 - smooth(9.2, 10.6, t);
+      const isNarrow = eyeFit > 1.05;
 
       if (eyeFade > 0.01 && t > 0.15) {
         ctx.save();
         for (let r = 0; r < rows; r++) {
           const ny = (r / (rows - 1)) * 2 - 1;
+          const vBase = ny * eyeFit;
+          // Dikey telefon ekranında aşırı üst/alt boşlukları boşa hesaplama (hem performans hem temiz kadraj)
+          if (isNarrow && Math.abs(vBase) > 1.78 && zoom < 1.4) continue;
           const py = offY + r * cellH;
           for (let c = 0; c < cols; c++) {
             const idx = r * cols + c;
@@ -1032,10 +1039,16 @@
               continue;
             }
             const nx = ((c / (cols - 1)) * 2 - 1) * aspect;
-            const dist = Math.hypot(nx * 0.65, ny * 0.9);
+            const uBase = nx * eyeFit;
+            const dist = Math.hypot(uBase * 0.58, vBase * 0.85);
             const cellHash = hash(c * 1.7, r * 2.3);
-            const cellDelay = 0.2 + dist * 1.45 + cellHash * 1.15;
-            const cellAlpha = smooth(cellDelay, cellDelay + 0.55, t) * eyeFade;
+            const cellDelay = 0.2 + dist * 1.25 + cellHash * 1.05;
+            let cellAlpha = smooth(cellDelay, cellDelay + 0.55, t) * eyeFade;
+            if (isNarrow) {
+              // Telefon ekranında göz çevresini sinematik yumuşak oval vinyetle siyaha erit
+              const vig = smooth(1.62, 0.92, Math.hypot(uBase * 0.56, vBase * 0.96) / Math.max(1, zoom * 0.85));
+              cellAlpha *= vig;
+            }
             if (cellAlpha <= 0.01) continue;
 
             const e = sampleEye(nx * invZoom, ny * invZoom, blink);
