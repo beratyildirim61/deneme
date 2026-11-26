@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Göz → Lale</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; user-select: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+
+  #btnReplay {
+    position: fixed; top: 18px; right: 18px; z-index: 5;
+    padding: 8px 15px; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255, 195, 215, .3);
+    background: rgba(12, 14, 28, .62); color: #f6e4ee;
+    font: 500 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    letter-spacing: .06em; backdrop-filter: blur(10px);
+    transition: opacity .5s, background .2s, border-color .2s, transform .15s;
+    opacity: 0; pointer-events: none;
+  }
+  #btnReplay.show { opacity: 1; pointer-events: auto; }
+  #btnReplay:hover { background: rgba(255, 110, 155, .22); border-color: rgba(255, 200, 220, .65); transform: translateY(-1px); }
+
+  /* Giriş Soru Ekranı */
+  #gate {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px;
+    background: radial-gradient(ellipse at center, rgba(36, 20, 14, .42) 0%, rgba(4, 4, 8, .96) 72%, #000 100%);
+    transition: opacity .85s ease, visibility .85s ease;
+  }
+  #gate.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+
+  .gate-card {
+    width: 100%; max-width: 400px;
+    padding: 34px 28px 28px;
+    border-radius: 22px;
+    background: rgba(16, 12, 14, .78);
+    border: 1px solid rgba(214, 168, 134, .22);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .75), inset 0 1px 0 rgba(255, 230, 210, .08);
+    backdrop-filter: blur(18px);
+    text-align: center;
+    color: #f5ebe4;
+  }
+  .gate-card.shake { animation: shake .42s cubic-bezier(.36, .07, .19, .97); }
+  @keyframes shake {
+    10%, 90% { transform: translateX(-3px); }
+    20%, 80% { transform: translateX(5px); }
+    30%, 50%, 70% { transform: translateX(-7px); }
+    40%, 60% { transform: translateX(7px); }
+  }
+
+  .gate-eyebrow {
+    font-size: 11px; letter-spacing: .22em; text-transform: uppercase;
+    color: rgba(218, 174, 140, .65); margin-bottom: 12px;
+  }
+  .gate-title {
+    margin: 0 0 22px;
+    font-size: 24px; font-weight: 500; letter-spacing: .01em;
+    color: #fbf3ec;
+    text-shadow: 0 2px 18px rgba(196, 132, 86, .22);
+  }
+  .gate-form { display: flex; flex-direction: column; gap: 12px; }
+  .gate-input {
+    width: 100%; box-sizing: border-box;
+    padding: 13px 16px; border-radius: 13px;
+    border: 1px solid rgba(214, 168, 134, .26);
+    background: rgba(255, 244, 236, .05);
+    color: #fff6f0; font-size: 15px; text-align: center;
+    outline: none;
+    transition: border-color .2s, background .2s, box-shadow .2s;
+  }
+  .gate-input::placeholder { color: rgba(235, 212, 198, .38); }
+  .gate-input:focus {
+    border-color: rgba(226, 172, 128, .65);
+    background: rgba(255, 244, 236, .08);
+    box-shadow: 0 0 0 3px rgba(186, 122, 78, .18);
+  }
+  .gate-input.err { border-color: rgba(238, 118, 126, .68); }
+
+  .gate-btn {
+    padding: 13px 18px; border-radius: 13px; cursor: pointer;
+    border: 1px solid rgba(228, 178, 140, .38);
+    background: linear-gradient(135deg, rgba(132, 74, 44, .72), rgba(84, 42, 28, .86));
+    color: #fff5ee; font-size: 14px; font-weight: 500; letter-spacing: .05em;
+    transition: transform .15s, filter .2s, box-shadow .2s;
+  }
+  .gate-btn:hover { filter: brightness(1.14); transform: translateY(-1px); box-shadow: 0 8px 24px rgba(132, 74, 44, .32); }
+  .gate-btn:active { transform: translateY(0); }
+
+  .gate-msg {
+    min-height: 36px; margin-top: 14px;
+    font-size: 13px; line-height: 1.45;
+    color: #f3a6ad;
+    opacity: 0; transform: translateY(-3px);
+    transition: opacity .25s, transform .25s;
+  }
+  .gate-msg.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<button id="btnReplay" type="button" title="Animasyonu baştan oynat">↻ Tekrar</button>
+
+<div id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+  <div class="gate-card" id="gateCard">
+    <div class="gate-eyebrow">Başlamadan Önce</div>
+    <h1 class="gate-title" id="gateTitle">Göz renginiz nedir?</h1>
+    <form class="gate-form" id="gateForm" autocomplete="off">
+      <input class="gate-input" id="gateInput" type="text" placeholder="Göz renginizi yazın..." autofocus />
+      <button class="gate-btn" type="submit">Devam Et</button>
+    </form>
+    <div class="gate-msg" id="gateMsg" aria-live="polite"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const mainC = document.createElement('canvas');
+  const mctx = mainC.getContext('2d');
+  const bloomC = document.createElement('canvas');
+  const bctx = bloomC.getContext('2d');
+  const bgC = document.createElement('canvas');
+
+  const gateEl = document.getElementById('gate');
+  const gateCard = document.getElementById('gateCard');
+  const gateForm = document.getElementById('gateForm');
+  const gateInput = document.getElementById('gateInput');
+  const gateMsg = document.getElementById('gateMsg');
+  const btnReplay = document.getElementById('btnReplay');
+
+  const RAMP = " .'`^\",:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+  const RL = RAMP.length - 1;
+
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const mix = (a, b, t) => a + (b - a) * t;
+
+  let W, H, DPR, S;
+  let cols, rows, cellW, cellH, fs, offX, offY;
+
+  const params = new URLSearchParams(location.search);
+  const hasTOffset = params.has('t');
+  const T_OFFSET = parseFloat(params.get('t')) || 0;
+  let started = hasTOffset;
+  let start = performance.now() - T_OFFSET * 1000;
+
+  if (started) {
+    gateEl.classList.add('hidden');
+    btnReplay.classList.add('show');
+  }
+
+  let dragRotY = 0, dragRotX = 0, dragging = false, lastX = 0, lastY = 0;
+
+  function normalizeTr(str) {
+    return str.trim().toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ');
+  }
+
+  function isBrownAnswer(val) {
+    const clean = normalizeTr(val);
+    return clean === 'kahverengi' || clean === 'kahve' || clean === 'koyu kahverengi' || clean === 'koyu kahve' || clean === 'kahverengı' || clean === 'koyu kahverengı';
+  }
+
+  gateForm.addEventListener('submit', e => {
+    e.preventDefault();
+    if (isBrownAnswer(gateInput.value)) {
+      gateMsg.classList.remove('show');
+      gateInput.classList.remove('err');
+      gateEl.classList.add('hidden');
+      btnReplay.classList.add('show');
+      started = true;
+      start = performance.now();
+    } else {
+      gateMsg.textContent = 'Başka cevapları boşuna deneme göz rengi değişmiyo tek renk seninkisi kabul oluyo';
+      gateMsg.classList.add('show');
+      gateInput.classList.add('err');
+      gateCard.classList.remove('shake');
+      void gateCard.offsetWidth;
+      gateCard.classList.add('shake');
+      gateInput.focus();
+      gateInput.select();
+    }
+  });
+
+  // ---- Deterministik çok katmanlı gürültü ----
+  function hash(x, y) {
+    const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+    return n - Math.floor(n);
+  }
+  function vnoise(x, y) {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  }
+  function fbm(x, y) {
+    return vnoise(x, y) * 0.58 + vnoise(x * 2.07 + 7.3, y * 2.07 + 13.1) * 0.30 + vnoise(x * 4.23 + 19.7, y * 4.23 + 5.9) * 0.12;
+  }
+
+  // ---- Fotogerçekçi Anatomik Koyu Kahve ASCII Göz Modeli ----
+  const PUPIL_R = 0.118;
+  function sampleEye(u, v, blink) {
+    const open = 1 - blink;
+    const cornerTilt = -0.052 * u + 0.015 * u * u;
+    const vRel = v - cornerTilt;
+    const xn = clamp((u - 0.015) / 0.92, -1.25, 1.25);
+    const insideSpan = Math.abs(xn) < 1;
+
+    const uPeak = clamp((u + 0.12) / 0.94, -1, 1);
+    const upperArch = insideSpan ? Math.pow(Math.max(0, 1 - xn * xn), 0.68) * (0.86 + 0.20 * (1 - uPeak * uPeak)) : 0;
+    const lowerArch = insideSpan ? Math.pow(Math.max(0, 1 - xn * xn), 0.82) * (0.90 + 0.14 * Math.max(0, xn)) : 0;
+
+    const upperY = -0.325 * open * upperArch + 0.05 * (1 - open);
+    const lowerY =  0.285 * open * lowerArch + 0.05 * (1 - open);
+
+    const waterlineH = 0.028 * open * lowerArch;
+    const insideOpening = insideSpan && vRel > upperY && vRel < (lowerY - waterlineH);
+    const onWaterline = insideSpan && vRel >= (lowerY - waterlineH) && vRel < lowerY;
+
+    if (onWaterline) {
+      const wt = (vRel - (lowerY - waterlineH)) / Math.max(0.001, waterlineH);
+      const tearGlint = Math.exp(-Math.pow((wt - 0.22) / 0.18, 2)) * (0.45 + 0.35 * vnoise(u * 22, 4));
+      const base = 0.42 + 0.22 * Math.sin(wt * Math.PI) + tearGlint * 0.45;
+      const r = clamp(Math.round(base * 238 + tearGlint * 55), 0, 255);
+      const g = clamp(Math.round(base * 142 + tearGlint * 95), 0, 255);
+      const b = clamp(Math.round(base * 136 + tearGlint * 100), 0, 255);
+      return { r, g, b, lum: clamp(base, 0.1, 0.96), inPupil: false };
+    }
+
+    if (!insideOpening) {
+      const pore = (vnoise(u * 42, v * 42) - 0.5) * 0.055;
+      const micro = fbm(u * 11 + 11, v * 11 + 23) * 0.095 + pore;
+
+      const lightDist = Math.hypot((u + 0.18) * 0.44, (v + 0.12) * 0.68);
+      const noseBridge = smooth(-0.62, -1.18, u) * (0.34 - 0.12 * Math.max(0, -v));
+      let shade = 0.72 - lightDist * 0.42 - noseBridge + micro;
+
+      const creaseY = upperY - 0.155 * (0.52 + 0.48 * upperArch) - 0.032;
+      const crease = insideSpan ? Math.exp(-Math.pow((vRel - creaseY) / 0.036, 2)) * 0.54 * Math.pow(Math.max(0, 1 - xn * xn), 0.32) : 0;
+      const tarsalBulge = (insideSpan && vRel < upperY && vRel > creaseY)
+        ? Math.sin(clamp((upperY - vRel) / Math.max(0.02, upperY - creaseY), 0, 1) * Math.PI) * 0.19 * upperArch * (0.75 - 0.25 * u)
+        : 0;
+
+      const browBone = Math.exp(-Math.pow((v - (creaseY - 0.13)) / 0.09, 2)) * smooth(-0.3, 0.75, u) * 0.13;
+      const lowerRoll = (vRel >= lowerY && insideSpan) ? Math.exp(-Math.pow((vRel - (lowerY + 0.045)) / 0.042, 2)) * 0.15 * lowerArch : 0;
+      const tearTrough = (vRel > lowerY + 0.09 && insideSpan) ? Math.exp(-Math.pow((vRel - (lowerY + 0.19 + 0.04 * xn)) / 0.055, 2)) * 0.18 * lowerArch : 0;
+
+      const browCenter = -0.66 - 0.13 * Math.sin(clamp((u + 0.88) / 1.88, 0, 1) * Math.PI) + 0.045 * u;
+      const browHalfH = 0.098 - 0.038 * smooth(-0.1, 0.95, u);
+      const browMask = smooth(-1.06, -0.72, u) * smooth(1.22, 0.80, u);
+      const browDist = Math.abs(v - browCenter) / Math.max(0.02, browHalfH);
+      let brow = 0;
+      if (browDist < 1.35 && browMask > 0.01) {
+        const hairCoord = (u * 34 - (v - browCenter) * 26);
+        const strands = 0.45 + 0.55 * vnoise(hairCoord, v * 18 + 5);
+        brow = Math.exp(-browDist * browDist * 1.75) * 0.64 * browMask * strands;
+      }
+
+      let lash = 0;
+      if (insideSpan && vRel <= upperY + 0.01 && vRel > upperY - 0.25) {
+        const dUp = Math.max(0, upperY - vRel);
+        const splay = dUp * (0.18 + 0.62 * xn) + dUp * dUp * 0.8 * xn;
+        const f1 = Math.pow(0.5 + 0.5 * Math.sin((u - splay) * 68 + vnoise(u * 25, 2) * 2.2), 4);
+        const f2 = Math.pow(0.5 + 0.5 * Math.sin((u - splay * 0.8) * 43 + 1.4), 5);
+        const lashLen = (0.065 + 0.125 * smooth(-0.65, 0.6, xn)) * upperArch;
+        const rootLine = Math.exp(-dUp * 34) * 0.88 * Math.pow(upperArch, 0.25);
+        const hairs = smooth(lashLen, 0, dUp) * Math.max(f1, f2 * 0.85) * 0.78 * upperArch;
+        lash = Math.max(rootLine, hairs);
+      } else if (insideSpan && vRel >= lowerY && vRel < lowerY + 0.11) {
+        const dDn = vRel - lowerY;
+        const splay = dDn * (0.15 + 0.45 * xn);
+        const f1 = Math.pow(0.5 + 0.5 * Math.sin((u - splay) * 54 + vnoise(u * 20, 9) * 2.0), 4);
+        const lashLen = (0.04 + 0.045 * lowerArch);
+        lash = Math.exp(-dDn * 42) * 0.32 * lowerArch + smooth(lashLen, 0, dDn) * f1 * 0.44 * lowerArch;
+      }
+
+      shade = clamp(shade - crease + tarsalBulge + browBone + lowerRoll - tearTrough - brow - lash, 0.018, 0.95);
+      const sCurve = Math.pow(shade, 0.90);
+      const midRed = Math.sin(clamp(shade, 0, 1) * Math.PI) * 18;
+      const r = clamp(Math.round(mix(22, 238, sCurve) + midRed), 0, 255);
+      const g = clamp(Math.round(mix(11, 168, Math.pow(shade, 1.04))), 0, 255);
+      const b = clamp(Math.round(mix(9,  128, Math.pow(shade, 1.15))), 0, 255);
+      return { r, g, b, lum: shade * 0.88, inPupil: false };
+    }
+
+    if (u < -0.71) {
+      const cf = smooth(-0.71, -0.89, u);
+      const bump = Math.exp(-Math.pow((u + 0.83) / 0.06, 2) - Math.pow((vRel + 0.01) / 0.09, 2));
+      const wetSpec = Math.exp(-Math.pow((u + 0.81) / 0.028, 2) - Math.pow((vRel + 0.02) / 0.032, 2)) * 0.55;
+      const cs = clamp(0.36 + 0.24 * (1 - cf) + bump * 0.18 + wetSpec, 0.12, 0.96);
+      return {
+        r: clamp(Math.round(cs * 228 + wetSpec * 60), 0, 255),
+        g: clamp(Math.round(cs * 118 + wetSpec * 120), 0, 255),
+        b: clamp(Math.round(cs * 116 + wetSpec * 125), 0, 255),
+        lum: cs * 0.78, inPupil: false
+      };
+    }
+
+    const rEye = Math.hypot(u, v * 1.02);
+    const irisR = 0.382;
+    if (rEye < PUPIL_R) return { r: 0, g: 0, b: 0, lum: 0, inPupil: true };
+
+    const dFromUpper = vRel - upperY;
+    const lashCast = 1 - 0.22 * Math.exp(-dFromUpper * 22) * (0.5 + 0.5 * Math.sin(u * 62));
+    const topShadow = (smooth(0, 0.15, dFromUpper) * 0.76 + 0.24) * lashCast;
+    const botWet = 1 + Math.exp(-Math.pow((lowerY - waterlineH - vRel) / 0.025, 2)) * 0.14;
+    const lidShadow = topShadow * botWet;
+
+    // Doğal, küçük ve yumuşak kornea ışık yansıması
+    const dSp1 = Math.hypot((u + 0.145) * 1.25, (v + 0.125) * 1.05);
+    const sp1 = Math.exp(-Math.pow(dSp1 / 0.028, 2)) * 0.56;
+    const sp2 = Math.exp(-Math.pow(Math.hypot(u - 0.115, v - 0.115) / 0.018, 2)) * 0.18;
+    const spec = clamp(sp1 + sp2, 0, 0.62);
+
+    if (rEye < irisR) {
+      const rn = (rEye - PUPIL_R) / (irisR - PUPIL_R);
+      const ang = Math.atan2(v, u);
+      // Koyu kahve iris: zengin çikolata-espresso stroma, derin limbal halka, sıcak kestane-maun kostik ışıltı
+      const zig = 0.27 + 0.042 * Math.sin(ang * 13 + vnoise(ang * 5, 2) * 3.0);
+      const collarette = Math.exp(-Math.pow((rn - zig) / 0.09, 2)) * 0.36;
+      const warpAng = ang + (vnoise(ang * 8, rn * 5) - 0.5) * 0.14;
+      const fFine = vnoise(warpAng * 44 + 7, rn * 6.5 + 1);
+      const fMed  = vnoise(warpAng * 20 + 3, rn * 3.5 + 8);
+      const crypt = smooth(0.30, 0.72, vnoise(warpAng * 14 + 21, rn * 5.2 + 4));
+      const fibers = (fFine * 0.52 + fMed * 0.48) * (0.58 + 0.42 * crypt);
+
+      const pupilRim = smooth(0.0, 0.08, rn) * 0.72 + 0.28;
+      const limbalRing = smooth(1.0, 0.72, rn);
+      const caustic = Math.exp(-Math.pow(Math.hypot(u - 0.125, v - 0.12) / 0.20, 2)) * 0.44;
+
+      const val = clamp((0.20 + fibers * 0.54 + collarette + caustic) * pupilRim * limbalRing * lidShadow, 0.05, 1);
+      const innerMix = smooth(0.46, 0.10, rn);
+
+      // Derin koyu kahve (espresso / bitter çikolata -> ışıkta sıcak kestane)
+      let r = mix(mix(28, 146, val), mix(42, 174, val), innerMix);
+      let g = mix(mix(14, 76,  val), mix(20, 92,  val), innerMix);
+      let b = mix(mix(8,  38,  val), mix(10, 42,  val), innerMix);
+
+      r = mix(r, 224, spec * 0.62); g = mix(g, 206, spec * 0.58); b = mix(b, 190, spec * 0.54);
+      return { r: r | 0, g: g | 0, b: b | 0, lum: clamp(val * 0.78 + spec * 0.42, 0.06, 0.90), inPupil: false };
+    }
+
+    // Sklera: doğal sıcak kırık beyaz + gerçekçi göz küresi gölgelemesi + yumuşak limbus/köşe geçişi
+    const sphereZ = Math.sqrt(Math.max(0.12, 1 - Math.min(0.88, u * u * 0.82 + v * v * 1.05)));
+    const limbusSoft = smooth(irisR, irisR + 0.05, rEye) * 0.30 + 0.70;
+    const veinMask = smooth(0.42, 0.82, Math.abs(u));
+    const veinWave = Math.abs(Math.sin(v * 26 + fbm(u * 12, v * 12) * 4.5));
+    const capillary = veinMask * smooth(0.15, 0.0, veinWave) * 0.24;
+
+    const sVal = clamp((0.74 * sphereZ - 0.06 * (1 - sphereZ)) * lidShadow * limbusSoft + spec * 0.18, 0.08, 0.82);
+    const coolShadow = (1 - lidShadow) * 14;
+    const cornerWarm = smooth(0.46, 0.90, Math.abs(u)) * 0.20 + capillary;
+    const r = clamp(Math.round(sVal * 204 + cornerWarm * 38 - coolShadow * 0.4), 0, 255);
+    const g = clamp(Math.round(sVal * 188 - cornerWarm * 24), 0, 255);
+    const b = clamp(Math.round(sVal * 182 - cornerWarm * 28 + coolShadow * 0.6), 0, 255);
+    return { r, g, b, lum: sVal * 0.84, inPupil: false };
+  }
+
+  // ---- Göz Bebeği Tünel Yıldızları ----
+  const tunnelStars = [];
+  for (let i = 0; i < 75; i++) {
+    const a = Math.random() * 6.283;
+    const r = 0.06 + Math.pow(Math.random(), 0.75) * 0.95;
+    tunnelStars.push({
+      x: Math.cos(a) * r, y: Math.sin(a) * r, z: 0.1 + Math.random() * 1.9,
+      big: Math.random() < 0.32, ph: Math.random() * 6.28, sp: 1.6 + Math.random() * 2.4
+    });
+  }
+
+  // ---- Fotogerçekçi 3B Lale Modeli ----
+  const stars = [], rings = [], groundPts = [], stemSegs = [], stemDots = [], leafQuads = [], leafDots = [];
+  const petalQuads = [], petalDots = [], stamenPts = [], dewdrops = [], floaters = [];
+
+  const LEAF_DEFS = [
+    { h0: 0.01, side: -1, reachX: 0.225, riseY: 0.35, wid: 0.086, twist:  0.38, zOff: -0.018, t0: 8.3 },
+    { h0: 0.03, side:  1, reachX: 0.210, riseY: 0.32, wid: 0.080, twist: -0.34, zOff:  0.020, t0: 8.8 },
+    { h0: 0.06, side: -1, reachX: 0.130, riseY: 0.27, wid: 0.060, twist: -0.22, zOff:  0.038, t0: 9.3 }
+  ];
+
+  function evalLeaf(L, u, rawV) {
+    const wEnv = Math.sin(Math.pow(u, 0.62) * Math.PI * 0.96) * (1 - u * 0.12) + (1 - u) * 0.16;
+    const v = rawV * wEnv;
+    const archOut = Math.pow(u, 1.48) * L.reachX + Math.sin(u * Math.PI) * 0.018;
+    const archUp  = L.riseY * Math.sin(u * Math.PI * 0.60) - Math.pow(u, 3.3) * 0.052;
+    const twAng = L.twist * u;
+    const wOff = v * L.wid;
+    const trough = (1 - rawV * rawV) * 0.018 * (1 - u * 0.4);
+    const clasp = (1 - smooth(0, 0.22, u)) * 0.014;
+    const lx = L.side * archOut + Math.cos(twAng) * wOff * 0.44 + L.side * clasp * Math.cos(rawV * 1.3);
+    const ly = -archUp + Math.sin(twAng) * wOff * 0.24;
+    const lz = L.zOff + Math.sin(twAng) * wOff * 0.58 + trough + clasp * Math.sin(rawV * 1.3);
+    return { lx, ly, lz, wEnv };
+  }
+
+  // Gerçek 3B Lale taç yaprağı yüzeyi (pürüzsüz çanak tabanı + zarif açılan kadeh formu)
+  function evalPetal(az, outer, u, rawV, openEase, scaleBud) {
+    const len = outer ? 0.352 : 0.338;
+    const maxW = outer ? 0.120 : 0.112;
+    const wEnv = Math.pow(Math.sin(Math.pow(u, 0.58) * Math.PI * 0.94), 0.50);
+    const tipNotch = smooth(0.84, 1.0, u) * (0.007 * Math.cos(rawV * Math.PI * 2) - 0.004 * Math.exp(-rawV * rawV * 12));
+    const v = rawV * wEnv;
+
+    const baseSeat = (outer ? 0.016 : 0.012) * (1 - u);
+    const baseRadius = (outer ? 0.094 : 0.078) * mix(0.68, 1.22, openEase);
+    const belly = Math.sin(Math.pow(u, 0.56) * Math.PI * 0.86) * baseRadius;
+    const rimFlare = mix(-0.030, outer ? 0.078 : 0.038, openEase) * Math.pow(u, 2.15);
+    const cupDepth = (1 - rawV * rawV) * (outer ? 0.026 : 0.022) * Math.sin(Math.pow(u, 0.62) * Math.PI);
+    const rTotal = (baseSeat + belly + rimFlare + cupDepth) * scaleBud;
+    const yUp = (u * len + tipNotch - Math.pow(u, 2.9) * (outer ? 0.030 : 0.014) * openEase) * scaleBud;
+    const sideW = v * maxW * scaleBud * mix(0.74, 1.06, openEase);
+
+    const ca = Math.cos(az), sa = Math.sin(az);
+    return {
+      lx: rTotal * ca - sideW * sa,
+      ly: -yUp,
+      lz: rTotal * sa + sideW * ca
+    };
+  }
+
+  function initParticles() {
+    stars.length = 0;
+    for (let i = 0; i < 140; i++) {
+      stars.push({
+        x: Math.random(), y: Math.random() * 0.94,
+        r: Math.random() < 0.85 ? rnd(0.55, 1.2) : rnd(1.3, 2.0),
+        ph: Math.random() * 6.28, sp: rnd(0.8, 2.6), a: rnd(0.25, 0.85)
+      });
+    }
+
+    rings.length = 0;
+    const ringDefs = [
+      { cx: 0.0,   cy: -0.04, r: 0.39,  n: 440, sp:  0.038, a: 0.84, delay: 11.2 },
+      { cx: -0.32, cy:  0.14, r: 0.245, n: 230, sp: -0.03,  a: 0.50, delay: 11.8 },
+      { cx:  0.30, cy:  0.19, r: 0.220, n: 210, sp:  0.026, a: 0.46, delay: 12.2 },
+      { cx: -0.06, cy:  0.26, r: 0.195, n: 190, sp: -0.042, a: 0.48, delay: 12.6 },
+      { cx:  0.14, cy: -0.21, r: 0.225, n: 190, sp:  0.024, a: 0.36, delay: 13.0 }
+    ];
+    for (const d of ringDefs) {
+      const pts = [];
+      for (let i = 0; i < d.n; i++) {
+        const ang = (i / d.n) * Math.PI * 2 + rnd(-0.012, 0.012);
+        const rad = d.r + rnd(-0.0032, 0.0032);
+        pts.push({
+          ang, rad,
+          s: Math.random() < 0.32 ? rnd(1.4, 2.1) : rnd(0.85, 1.35),
+          ph: Math.random() * 6.28,
+          gap: Math.sin(ang * 3 + d.delay) > -0.6 ? 1 : 0.28
+        });
+      }
+      rings.push({ ...d, pts });
+    }
+
+    groundPts.length = 0;
+    for (let i = 0; i < 1300; i++) {
+      const u = rnd(-1, 1), v = Math.random();
+      const dome = Math.cos(u * 1.45) * 0.068;
+      const y = 0.505 - dome * (1 - v * 0.92) + rnd(-0.006, 0.006);
+      const bright = clamp(1 - v * 1.08 + rnd(-0.14, 0.18), 0.1, 1);
+      const r = Math.round(mix(48, 182, bright));
+      const g = Math.round(mix(46, 174, bright));
+      const b = Math.round(mix(98, 232, bright));
+      groundPts.push({ x: u * 0.62, y, s: rnd(0.85, 1.75), col: `rgba(${r},${g},${b},${(0.32 + bright * 0.55).toFixed(2)})` });
+    }
+
+    // Doğal mumlu yeşil gövde + çiçek tablası
+    stemSegs.length = 0;
+    const NS = 44;
+    for (let i = 0; i < NS; i++) {
+      const h0 = i / NS, h1 = (i + 1) / NS;
+      const rec0 = h0 > 0.90 ? Math.pow((h0 - 0.90) / 0.10, 1.5) * 0.009 : 0;
+      const rec1 = h1 > 0.90 ? Math.pow((h1 - 0.90) / 0.10, 1.5) * 0.009 : 0;
+      const r0 = 0.0138 - h0 * 0.0038 + rec0;
+      const r1 = 0.0138 - h1 * 0.0038 + rec1;
+      stemSegs.push({ h0, h1, r0, r1 });
+    }
+    stemDots.length = 0;
+    for (let i = 0; i < 850; i++) {
+      const h = Math.random(), ang = rnd(-Math.PI * 0.5, Math.PI * 0.5);
+      const rec = h > 0.90 ? Math.pow((h - 0.90) / 0.10, 1.5) * 0.009 : 0;
+      const maxR = 0.0138 - h * 0.0038 + rec;
+      const cylLight = clamp(0.48 - Math.sin(ang) * 0.36 + rnd(-0.08, 0.08), 0.12, 1);
+      const r = Math.round(mix(20, 112, cylLight));
+      const g = Math.round(mix(74, 182, cylLight));
+      const b = Math.round(mix(50, 134, cylLight * 0.92));
+      stemDots.push({ h, xOff: Math.sin(ang) * maxR, zOff: Math.cos(ang) * maxR, s: rnd(0.8, 1.4), col: `rgb(${r},${g},${b})` });
+    }
+
+    // Doğal mumlu mavi-yeşil (glaucous) lale yaprakları
+    leafQuads.length = 0;
+    leafDots.length = 0;
+    const LU = 24, LV = 8;
+    for (const L of LEAF_DEFS) {
+      for (let iu = 0; iu < LU; iu++) {
+        const u0 = iu / LU, u1 = (iu + 1) / LU, um = (u0 + u1) * 0.5;
+        for (let iv = 0; iv < LV; iv++) {
+          const v0 = (iv / LV) * 2 - 1, v1 = ((iv + 1) / LV) * 2 - 1, vm = (v0 + v1) * 0.5;
+          const midrib = Math.exp(-Math.pow(vm * 4.5, 2));
+          const glaucous = clamp(0.22 + um * 0.34 + Math.abs(vm) * 0.16 + midrib * 0.14, 0, 1);
+          const r = Math.round(mix(12, 74, glaucous));
+          const g = Math.round(mix(52, 146, glaucous));
+          const b = Math.round(mix(42, 108, glaucous));
+          leafQuads.push({ L, u0, u1, um, v0, v1, vm, r, g, b });
+        }
+      }
+      for (let i = 0; i < 650; i++) {
+        const u = Math.pow(Math.random(), 0.76);
+        const rawV = Math.random() < 0.28 ? (Math.random() < 0.5 ? -1 : 1) * (0.84 + Math.random() * 0.16) : rnd(-1, 1);
+        const edge = Math.abs(rawV);
+        const midrib = Math.exp(-Math.pow(rawV * 5.5, 2));
+        const vein = Math.pow(0.5 + 0.5 * Math.sin(rawV * 22), 2) * 0.14;
+        const br = clamp(0.24 + u * 0.38 + edge * 0.24 + midrib * 0.18 + vein + rnd(-0.07, 0.07), 0.14, 1);
+        const r = Math.round(mix(18, 128, br));
+        const g = Math.round(mix(74, 198, br));
+        const b = Math.round(mix(58, 148, br * 0.94));
+        leafDots.push({ L, u, rawV, s: rnd(0.8, 1.4), col: `rgb(${r},${g},${b})` });
+      }
+    }
+
+    // 6 Lale Taç Yaprağı: Yüksek çözünürlüklü ipeksi 3B Mikro-Mesh + İnce Damar Dokusu
+    petalQuads.length = 0;
+    petalDots.length = 0;
+    const PU = 26, PV = 14;
+    for (let p = 0; p < 6; p++) {
+      const outer = p % 2 === 0;
+      const az = (p / 6) * Math.PI * 2 + 0.42;
+      for (let iu = 0; iu < PU; iu++) {
+        const u0 = iu / PU, u1 = (iu + 1) / PU, um = (u0 + u1) * 0.5;
+        for (let iv = 0; iv < PV; iv++) {
+          const v0 = (iv / PV) * 2 - 1, v1 = ((iv + 1) / PV) * 2 - 1, vm = (v0 + v1) * 0.5;
+          const vein = Math.pow(0.5 + 0.5 * Math.sin(vm * 26 + um * 2.2), 2) * 0.10;
+          petalQuads.push({ p, outer, az, u0, u1, um, v0, v1, vm, edge: Math.abs(vm), vein });
+        }
+      }
+      for (let i = 0; i < 950; i++) {
+        const u = Math.pow(Math.random(), 0.78);
+        const rawV = Math.random() < 0.28 ? (Math.random() < 0.5 ? -1 : 1) * (0.85 + Math.random() * 0.15) : rnd(-1, 1);
+        const edge = Math.abs(rawV);
+        const vein = Math.pow(0.5 + 0.5 * Math.sin(rawV * 28 + u * 2.2), 3) * 0.20;
+        const tipGlow = smooth(0.72, 1.0, u);
+        petalDots.push({
+          p, outer, az, u, rawV, edge, vein, tipGlow,
+          s: rnd(0.7, 1.35), bias: rnd(-0.06, 0.07)
+        });
+      }
+    }
+
+    stamenPts.length = 0;
+    for (let i = 0; i < 36; i++) {
+      const u = i / 35;
+      stamenPts.push({ az: 0, len: 0.14, u, head: u > 0.82, pistil: true, ox: rnd(-0.006, 0.006), oy: 0, oz: rnd(-0.006, 0.006), s: u > 0.82 ? 1.8 : 1.3, col: '#e4f0b0' });
+    }
+    for (let k = 0; k < 6; k++) {
+      const az = (k / 6) * Math.PI * 2 + 0.2;
+      const len = rnd(0.145, 0.175);
+      for (let i = 0; i < 18; i++) {
+        stamenPts.push({ az, len, u: (i + 0.5) / 18, head: false, pistil: false, ox: 0, oy: 0, oz: 0, s: rnd(0.85, 1.25) });
+      }
+      for (let i = 0; i < 34; i++) {
+        const a1 = Math.random() * 6.28, a2 = rnd(-1, 1), rr = rnd(0.002, 0.012);
+        stamenPts.push({
+          az, len, u: 1.0, head: true, pistil: false,
+          ox: Math.cos(a1) * rr * 0.9, oy: a2 * rr * 1.4, oz: Math.sin(a1) * rr * 0.9,
+          s: rnd(1.0, 1.9),
+          col: Math.random() < 0.5 ? '#ffcf38' : (Math.random() < 0.5 ? '#ff9412' : '#fff0a8')
+        });
+      }
+    }
+
+    dewdrops.length = 0;
+    dewdrops.push(
+      { kind: 'petal', p: 0, outer: true,  az: 0.42, u: 0.58, rawV: -0.28, r: 2.3 },
+      { kind: 'petal', p: 2, outer: true,  az: (2/6)*Math.PI*2 + 0.42, u: 0.66, rawV: 0.22, r: 2.0 },
+      { kind: 'petal', p: 4, outer: true,  az: (4/6)*Math.PI*2 + 0.42, u: 0.50, rawV: 0.15, r: 2.2 },
+      { kind: 'leaf',  L: LEAF_DEFS[0], u: 0.56, rawV: 0.12, r: 2.1 },
+      { kind: 'leaf',  L: LEAF_DEFS[1], u: 0.62, rawV: -0.15, r: 1.9 }
+    );
+
+    floaters.length = 0;
+    for (let i = 0; i < 42; i++) {
+      floaters.push({
+        x: rnd(-0.42, 0.42), y: rnd(-0.42, 0.42),
+        vy: rnd(0.008, 0.022), amp: rnd(0.01, 0.035), ph: Math.random() * 6.28,
+        s: rnd(0.85, 1.8), col: Math.random() < 0.6 ? '#ffb8d6' : '#ffe29a'
+      });
+    }
+  }
+
+  function buildBg() {
+    bgC.width = Math.round(W * DPR); bgC.height = Math.round(H * DPR);
+    const b = bgC.getContext('2d');
+    b.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const g = b.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#02040d');
+    g.addColorStop(0.42, '#060c22');
+    g.addColorStop(0.78, '#0c183c');
+    g.addColorStop(1, '#111d46');
+    b.fillStyle = g; b.fillRect(0, 0, W, H);
+    const rg = b.createRadialGradient(W * 0.5, H * 0.44, 0, W * 0.5, H * 0.48, Math.max(W, H) * 0.56);
+    rg.addColorStop(0, 'rgba(78, 32, 96, 0.26)');
+    rg.addColorStop(0.55, 'rgba(20, 32, 82, 0.14)');
+    rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    b.fillStyle = rg; b.fillRect(0, 0, W, H);
+  }
+
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, W < 700 ? 1.5 : 1.75);
+    S = Math.min(W * 1.02, H * 0.96);
+    for (const c of [canvas, mainC]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
+    bloomC.width = Math.max(64, Math.ceil(W / 4));
+    bloomC.height = Math.max(64, Math.ceil(H / 4));
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    mctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    fs = clamp(Math.min(W, H) / 88, 7.2, 11.0);
+    ctx.font = `bold ${fs}px Menlo, Consolas, "Courier New", monospace`;
+    cellW = ctx.measureText('M').width * 0.96;
+    cellH = fs * 1.05;
+    cols = Math.min(176, Math.floor(W / cellW));
+    rows = Math.min(96, Math.floor(H / cellH));
+    offX = (W - cols * cellW) * 0.5;
+    offY = (H - rows * cellH) * 0.5;
+    buildBg();
+  }
+
+  function project(x, y, z, scaleM) {
+    const persp = 1.65 / (1.65 - z);
+    return { px: W * 0.5 + x * S * scaleM * persp, py: H * 0.5 + y * S * scaleM * persp, z, sc: persp };
+  }
+
+  // Katı Lale taç yaprağı ipeksi & kadife yüzey gölgelemesi (pürüzsüz taban + üst dudak geçişi)
+  function shadePetalSurface(um, vm, edge, vein, outer, nx, ny, nz, backFacing) {
+    const key = clamp(0.40 - nx * 0.36 - ny * 0.24 + nz * 0.46 + vein, 0.04, 1);
+    const sss = smooth(0.58, 1.0, um) * clamp(0.42 + nz * 0.58, 0.12, 1) * 0.44;
+    // Yumuşak üst-kenar tüyü (yan şerit değil, üst kadeh ağzına doğru incelen doğal geçiş)
+    const upperMask = smooth(0.35, 0.92, um);
+    const rim = smooth(0.84, 1.0, edge) * upperMask * 0.42;
+    const baseVelvet = smooth(0.24, 0.0, um);
+
+    const faceMul = backFacing ? 0.58 : (outer ? 1.02 : 0.90);
+
+    let r = mix(92, 236, clamp(key * 0.88 + sss, 0, 1)) * faceMul;
+    let g = mix(8,  48,  clamp(key * 0.70 + sss * 0.78, 0, 1)) * faceMul;
+    let b = mix(28, 86,  clamp(key * 0.65 + sss * 0.60, 0, 1)) * faceMul;
+
+    // Pürüzsüz derin yakut-bordo çanak tabanı (keskin turuncu şeritsiz)
+    if (baseVelvet > 0.01) {
+      r = mix(r, 78, baseVelvet * 0.58);
+      g = mix(g, 14, baseVelvet * 0.68);
+      b = mix(b, 32, baseVelvet * 0.45);
+    }
+
+    const blush = clamp(rim + smooth(0.84, 1.0, um) * 0.44, 0, 1) * (backFacing ? 0.48 : 1);
+    r = mix(r, 255, blush * 0.72);
+    g = mix(g, 196, blush * 0.62);
+    b = mix(b, 210, blush * 0.60);
+
+    const ao = clamp(0.52 + nz * 0.48, 0.32, 1.06);
+    return `rgb(${clamp(r * ao, 0, 255) | 0},${clamp(g * ao, 0, 255) | 0},${clamp(b * ao, 0, 255) | 0})`;
+  }
+
+  const renderQueue = [];
+  let tunnelCh = [], tunnelCol = [];
+
+  function frame(now) {
+    if (W !== window.innerWidth || H !== window.innerHeight) resize();
+
+    if (!started) {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, W, H);
+      requestAnimationFrame(frame);
+      return;
+    }
+
+    const t = (now - start) / 1000;
+    const sec = now / 1000;
+
+    const blink = (t > 3.5 && t < 4.05) ? Math.sin(((t - 3.5) / 0.55) * Math.PI) * 0.85 : 0;
+    const zoomP = smooth(4.3, 10.6, t);
+    const zoom = Math.pow(1 + zoomP * 3.4, 2.38);
+    const eyeVisible = zoom < 26;
+
+    // 1) İç Dünya: Lale kozmosu
+    const worldScale = mix(0.24, 1.0, smooth(5.0, 11.0, t));
+    const cosmosVis = smooth(4.4, 7.2, t);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    if (cosmosVis > 0.005) {
+      ctx.globalAlpha = cosmosVis;
+      ctx.drawImage(bgC, 0, 0, W, H);
+    }
+    ctx.globalAlpha = 1;
+
+    if (cosmosVis > 0.01) {
+      for (const s of stars) {
+        const a = s.a * cosmosVis * (0.45 + 0.55 * Math.sin(sec * s.sp + s.ph));
+        ctx.fillStyle = `rgba(225, 232, 255, ${a.toFixed(2)})`;
+        ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Parlayan Gerçekçi 3B Lale + Göksel Halkalar
+    if (t > 5.0) {
+      mctx.clearRect(0, 0, W, H);
+
+      for (const rg of rings) {
+        const vis = smooth(rg.delay, rg.delay + 2.4, t);
+        if (vis <= 0.005) continue;
+        const rot = sec * rg.sp;
+        const cx = W * 0.5 + rg.cx * S * worldScale, cy = H * 0.5 + rg.cy * S * worldScale;
+        for (const p of rg.pts) {
+          const ang = p.ang + rot;
+          const x = cx + Math.cos(ang) * p.rad * S * worldScale;
+          const y = cy + Math.sin(ang) * p.rad * S * worldScale;
+          const tw = 0.5 + 0.5 * Math.sin(sec * 2.2 + p.ph);
+          const al = vis * rg.a * p.gap * tw;
+          mctx.fillStyle = `rgba(235, 226, 255, ${al.toFixed(2)})`;
+          mctx.fillRect(x, y, p.s, p.s);
+        }
+      }
+
+      const groundVis = smooth(5.8, 8.2, t);
+      if (groundVis > 0.01) {
+        mctx.globalAlpha = groundVis;
+        for (const p of groundPts) {
+          mctx.fillStyle = p.col;
+          mctx.fillRect(W * 0.5 + p.x * S * worldScale, H * 0.5 + p.y * S * worldScale, p.s, p.s);
+        }
+        mctx.globalAlpha = 1;
+      }
+
+      const stemGrow   = smooth(7.4, 11.2, t);
+      const budGrow    = smooth(10.8, 13.4, t);
+      const bloom      = smooth(13.6, 19.6, t);
+      const stamenGrow = smooth(14.6, 19.0, t);
+
+      const sway = Math.sin(sec * 0.85) * 0.012;
+      const stemBaseY = 0.46, stemLen = 0.355;
+      const stemPos = h => ({
+        x: Math.sin(h * Math.PI * 0.85) * 0.014 - h * 0.006 + sway * h * h,
+        y: stemBaseY - h * stemLen
+      });
+
+      const headRotY = (t > 13.0 ? (t - 13.0) * 0.22 : 0) + dragRotY;
+      const headRotX = mix(0.14, 0.30, bloom) + Math.sin(sec * 0.45) * 0.04 + dragRotX;
+      const cosY = Math.cos(headRotY), sinY = Math.sin(headRotY);
+      const cosX = Math.cos(headRotX), sinX = Math.sin(headRotX);
+
+      // 1) Gövde
+      if (stemGrow > 0.005) {
+        for (const sg of stemSegs) {
+          if (sg.h0 > stemGrow) continue;
+          const p0 = stemPos(sg.h0), p1 = stemPos(Math.min(sg.h1, stemGrow));
+          const c0 = project(p0.x, p0.y, 0, worldScale);
+          const c1 = project(p1.x, p1.y, 0, worldScale);
+          const w0 = sg.r0 * S * worldScale * c0.sc;
+          const w1 = sg.r1 * S * worldScale * c1.sc;
+          const grd = mctx.createLinearGradient(c0.px - w0, c0.py, c0.px + w0, c0.py);
+          grd.addColorStop(0, '#62b886');
+          grd.addColorStop(0.45, '#2b7d54');
+          grd.addColorStop(1, '#103b28');
+          mctx.fillStyle = grd;
+          mctx.beginPath();
+          mctx.moveTo(c0.px - w0, c0.py + 0.8);
+          mctx.lineTo(c0.px + w0, c0.py + 0.8);
+          mctx.lineTo(c1.px + w1, c1.py - 0.8);
+          mctx.lineTo(c1.px - w1, c1.py - 0.8);
+          mctx.closePath();
+          mctx.fill();
+        }
+        for (const p of stemDots) {
+          if (p.h > stemGrow) continue;
+          const sp = stemPos(p.h);
+          const pr = project(sp.x + p.xOff, sp.y, p.zOff, worldScale);
+          mctx.fillStyle = p.col;
+          mctx.fillRect(pr.px, pr.py, p.s, p.s);
+        }
+      }
+
+      // 2) 3B Birleşik Derinlik Kuyruğu
+      renderQueue.length = 0;
+
+      for (const q of leafQuads) {
+        const lg = smooth(q.L.t0, q.L.t0 + 2.2, t);
+        if (lg <= 0.005 || q.u0 > lg) continue;
+        const sp = stemPos(q.L.h0);
+        const u1c = Math.min(q.u1, lg);
+        const a = evalLeaf(q.L, q.u0, q.v0), b = evalLeaf(q.L, q.u0, q.v1);
+        const c = evalLeaf(q.L, u1c,  q.v1), d = evalLeaf(q.L, u1c,  q.v0);
+        const pa = project(sp.x + a.lx, sp.y + a.ly, a.lz, worldScale);
+        const pb = project(sp.x + b.lx, sp.y + b.ly, b.lz, worldScale);
+        const pc = project(sp.x + c.lx, sp.y + c.ly, c.lz, worldScale);
+        const pd = project(sp.x + d.lx, sp.y + d.ly, d.lz, worldScale);
+        const zm = (pa.z + pb.z + pc.z + pd.z) * 0.25;
+        renderQueue.push({
+          kind: 'quad', z: zm,
+          x0: pa.px, y0: pa.py, x1: pb.px, y1: pb.py, x2: pc.px, y2: pc.py, x3: pd.px, y3: pd.py,
+          col: `rgb(${q.r},${q.g},${q.b})`
+        });
+      }
+      for (const d of leafDots) {
+        const lg = smooth(d.L.t0, d.L.t0 + 2.2, t);
+        if (lg <= 0.005 || d.u > lg) continue;
+        const sp = stemPos(d.L.h0);
+        const p = evalLeaf(d.L, d.u, d.rawV);
+        const pr = project(sp.x + p.lx, sp.y + p.ly, p.lz, worldScale);
+        renderQueue.push({ kind: 'dot', z: pr.z + 0.003, px: pr.px, py: pr.py, s: d.s, col: d.col });
+      }
+
+      if (budGrow > 0.005) {
+        const top = stemPos(1.0);
+        const scaleBud = 0.14 + 0.86 * budGrow;
+        const rot3D = pt => {
+          const rx = pt.lx * cosY - pt.lz * sinY;
+          const rz = pt.lx * sinY + pt.lz * cosY;
+          const ry2 = pt.ly * cosX - rz * sinX;
+          const rz2 = pt.ly * sinX + rz * cosX;
+          const persp = 1.65 / (1.65 - rz2);
+          return {
+            px: W * 0.5 + (top.x + rx) * S * worldScale * persp,
+            py: H * 0.5 + (top.y + ry2) * S * worldScale * persp,
+            rx, ry: ry2, z: rz2, sc: persp
+          };
+        };
+
+        for (const q of petalQuads) {
+          if (q.u0 > budGrow) continue;
+          const u1c = Math.min(q.u1, budGrow);
+          const localBloom = clamp((bloom - (q.outer ? 0 : 0.07)) / 0.93, 0, 1);
+          const openEase = localBloom * localBloom * (3 - 2 * localBloom);
+
+          const p0 = rot3D(evalPetal(q.az, q.outer, q.u0, q.v0, openEase, scaleBud));
+          const p1 = rot3D(evalPetal(q.az, q.outer, q.u0, q.v1, openEase, scaleBud));
+          const p2 = rot3D(evalPetal(q.az, q.outer, u1c,  q.v1, openEase, scaleBud));
+          const p3 = rot3D(evalPetal(q.az, q.outer, u1c,  q.v0, openEase, scaleBud));
+
+          const cross = (p1.px - p0.px) * (p3.py - p0.py) - (p1.py - p0.py) * (p3.px - p0.px);
+          const backFacing = cross > 0;
+          const rxm = (p0.rx + p2.rx) * 0.5, rym = (p0.ry + p2.ry) * 0.5, rzm = (p0.z + p2.z) * 0.5;
+          const invR = 1 / Math.max(0.01, Math.hypot(rxm, rym * 0.4, rzm));
+          const col = shadePetalSurface(q.um, q.vm, q.edge, q.vein, q.outer, rxm * invR, (rym * 0.4) * invR, rzm * invR, backFacing);
+
+          renderQueue.push({
+            kind: 'quad', z: rzm + (q.outer ? 0.002 : 0),
+            x0: p0.px, y0: p0.py, x1: p1.px, y1: p1.py, x2: p2.px, y2: p2.py, x3: p3.px, y3: p3.py,
+            col
+          });
+        }
+
+        for (const pt of petalDots) {
+          if (pt.u > budGrow) continue;
+          const localBloom = clamp((bloom - (pt.outer ? 0 : 0.07)) / 0.93, 0, 1);
+          const openEase = localBloom * localBloom * (3 - 2 * localBloom);
+          const p = rot3D(evalPetal(pt.az, pt.outer, pt.u, pt.rawV, openEase, scaleBud));
+          const invR = 1 / Math.max(0.01, Math.hypot(p.rx, p.ry * 0.4, p.z));
+          const nx = p.rx * invR, nz = p.z * invR;
+          const rim = smooth(0.86, 1.0, pt.edge) * smooth(0.40, 0.92, pt.u);
+          const br = clamp(0.42 - nx * 0.28 + nz * 0.42 + pt.vein + rim * 0.42 + pt.tipGlow * 0.38 + pt.bias, 0.18, 1);
+          const r = clamp(Math.round(mix(185, 255, br)), 0, 255);
+          const g = clamp(Math.round(mix(36, 212, clamp(rim * 0.68 + pt.tipGlow * 0.55 + pt.vein, 0, 1))), 0, 255);
+          const b = clamp(Math.round(mix(72, 224, clamp(rim * 0.65 + pt.tipGlow * 0.52 + pt.vein, 0, 1))), 0, 255);
+          renderQueue.push({
+            kind: 'dot', z: p.z + (pt.outer ? 0.0045 : 0.0025),
+            px: p.px, py: p.py, s: pt.s * p.sc,
+            col: `rgba(${r},${g},${b},${(0.32 + rim * 0.42).toFixed(2)})`
+          });
+        }
+
+        if (stamenGrow > 0.01) {
+          for (const st of stamenPts) {
+            if (!st.head && st.u > stamenGrow) continue;
+            if (st.head && stamenGrow < 0.65) continue;
+            const u = st.head ? stamenGrow : st.u;
+            const ca = Math.cos(st.az), sa = Math.sin(st.az);
+            const tilt = st.pistil ? 0 : mix(0.06, 0.22, bloom) * u;
+            const rOut = Math.sin(tilt) * st.len * u;
+            const yUp  = Math.cos(tilt) * st.len * u;
+            const p = rot3D({ lx: rOut * ca + st.ox, ly: -yUp + st.oy, lz: rOut * sa + st.oz });
+            renderQueue.push({
+              kind: 'dot', z: p.z,
+              px: p.px, py: p.py, s: st.s * p.sc,
+              col: st.pistil ? st.col : (st.head ? st.col : 'rgba(65, 22, 42, 0.9)')
+            });
+          }
+        }
+
+        if (bloom > 0.35) {
+          const dwVis = smooth(0.35, 0.85, bloom);
+          for (const dw of dewdrops) {
+            let pr;
+            if (dw.kind === 'petal') {
+              const localBloom = clamp((bloom - (dw.outer ? 0 : 0.07)) / 0.93, 0, 1);
+              const openEase = localBloom * localBloom * (3 - 2 * localBloom);
+              pr = rot3D(evalPetal(dw.az, dw.outer, dw.u, dw.rawV, openEase, scaleBud));
+            } else {
+              const sp = stemPos(dw.L.h0);
+              const lp = evalLeaf(dw.L, dw.u, dw.rawV);
+              pr = project(sp.x + lp.lx, sp.y + lp.ly, lp.lz, worldScale);
+            }
+            renderQueue.push({ kind: 'dew', z: pr.z + 0.008, px: pr.px, py: pr.py, r: dw.r * pr.sc * dwVis });
+          }
+        }
+      }
+
+      renderQueue.sort((a, b) => a.z - b.z);
+      for (let i = 0; i < renderQueue.length; i++) {
+        const it = renderQueue[i];
+        if (it.kind === 'quad') {
+          mctx.fillStyle = it.col;
+          mctx.strokeStyle = it.col;
+          mctx.lineWidth = 0.75;
+          mctx.beginPath();
+          mctx.moveTo(it.x0, it.y0);
+          mctx.lineTo(it.x1, it.y1);
+          mctx.lineTo(it.x2, it.y2);
+          mctx.lineTo(it.x3, it.y3);
+          mctx.closePath();
+          mctx.fill();
+          mctx.stroke();
+        } else if (it.kind === 'dot') {
+          mctx.fillStyle = it.col;
+          mctx.fillRect(it.px, it.py, it.s, it.s);
+        } else {
+          mctx.fillStyle = 'rgba(20, 8, 24, 0.42)';
+          mctx.beginPath(); mctx.arc(it.px + it.r * 0.25, it.py + it.r * 0.35, it.r, 0, Math.PI * 2); mctx.fill();
+          mctx.fillStyle = 'rgba(255, 225, 240, 0.55)';
+          mctx.beginPath(); mctx.arc(it.px, it.py, it.r, 0, Math.PI * 2); mctx.fill();
+          mctx.fillStyle = '#ffffff';
+          mctx.beginPath(); mctx.arc(it.px - it.r * 0.32, it.py - it.r * 0.32, it.r * 0.38, 0, Math.PI * 2); mctx.fill();
+        }
+      }
+
+      if (t > 10.5) {
+        const fv = smooth(10.5, 14.0, t);
+        for (const f of floaters) {
+          f.y -= f.vy * 0.016;
+          if (f.y < -0.48) f.y = 0.46;
+          const fx = W * 0.5 + (f.x + Math.sin(sec * 0.8 + f.ph) * f.amp) * S;
+          const fy = H * 0.5 + f.y * S;
+          const tw = (0.3 + 0.7 * Math.sin(sec * 2.5 + f.ph)) * fv;
+          mctx.globalAlpha = tw * 0.7;
+          mctx.fillStyle = f.col;
+          mctx.beginPath(); mctx.arc(fx, fy, f.s, 0, Math.PI * 2); mctx.fill();
+        }
+        mctx.globalAlpha = 1;
+      }
+
+      bctx.clearRect(0, 0, bloomC.width, bloomC.height);
+      bctx.drawImage(mainC, 0, 0, bloomC.width, bloomC.height);
+      ctx.drawImage(mainC, 0, 0, W, H);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.globalAlpha = 0.26; ctx.drawImage(bloomC, 0, 0, W, H);
+      ctx.globalAlpha = 0.12; ctx.drawImage(bloomC, -2, -2, W + 4, H + 4);
+      ctx.restore();
+    }
+
+    // 2) Üst Katman: Fotogerçekçi Koyu Kahve ASCII Göz + Göz Bebeği Uzay Tüneli
+    if (eyeVisible) {
+      const gridH = rows * cellH;
+      const pupilPxR = PUPIL_R * zoom * (gridH * 0.5);
+      ctx.save();
+      ctx.fillStyle = '#000';
+      ctx.beginPath();
+      ctx.rect(0, 0, W, H);
+      ctx.arc(W * 0.5, H * 0.5, Math.max(0, pupilPxR * 0.98), 0, Math.PI * 2, true);
+      ctx.fill('evenodd');
+      ctx.restore();
+
+      const tunnelVis = smooth(3.8, 5.2, t) * (1 - smooth(7.4, 9.4, t));
+      const total = cols * rows;
+      if (tunnelCh.length !== total) { tunnelCh = new Array(total); tunnelCol = new Array(total); }
+      tunnelCh.fill('');
+      if (tunnelVis > 0.01) {
+        const fly = (t - 3.8) * 0.52;
+        for (const s of tunnelStars) {
+          let z = ((s.z - fly) % 2.0 + 2.0) % 2.0;
+          if (z < 0.08) z += 2.0;
+          const px = (s.x / z) * 0.72, py = (s.y / z) * 0.72;
+          const c = Math.round((px * 0.5 + 0.5) * cols);
+          const r = Math.round((py * 0.5 + 0.5) * rows);
+          if (c < 2 || c >= cols - 2 || r < 2 || r >= rows - 2) continue;
+          const distPx = Math.hypot((offX + c * cellW) - W * 0.5, (offY + r * cellH) - H * 0.5);
+          if (distPx > pupilPxR * 0.92) continue;
+          const tw = 0.5 + 0.5 * Math.sin(sec * s.sp + s.ph);
+          const br = clamp((1.15 - z * 0.45) * tw * tunnelVis, 0.12, 1);
+          const v = Math.round(135 + br * 120);
+          const col = `rgba(${v},${v},${Math.min(255, v + 14)},${tunnelVis.toFixed(2)})`;
+          const idx = r * cols + c;
+          if (s.big && z < 1.1) {
+            tunnelCh[idx] = 'o'; tunnelCol[idx] = col;
+            tunnelCh[idx - 1] = '-'; tunnelCol[idx - 1] = col;
+            tunnelCh[idx + 1] = '-'; tunnelCol[idx + 1] = col;
+            tunnelCh[idx - cols] = '|'; tunnelCol[idx - cols] = col;
+            tunnelCh[idx + cols] = '|'; tunnelCol[idx + cols] = col;
+          } else {
+            tunnelCh[idx] = br > 0.55 ? '+' : '.'; tunnelCol[idx] = col;
+          }
+        }
+      }
+
+      ctx.font = `bold ${fs}px Menlo, Consolas, "Courier New", monospace`;
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+      const aspect = (cols * cellW) / (rows * cellH);
+      const invZoom = 1 / zoom;
+      const eyeFade = 1 - smooth(9.2, 10.6, t);
+
+      if (eyeFade > 0.01 && t > 0.15) {
+        ctx.save();
+        for (let r = 0; r < rows; r++) {
+          const ny = (r / (rows - 1)) * 2 - 1;
+          const py = offY + r * cellH;
+          for (let c = 0; c < cols; c++) {
+            const idx = r * cols + c;
+            const px = offX + c * cellW;
+            const tc = tunnelCh[idx];
+            if (tc) {
+              ctx.globalAlpha = 1;
+              ctx.fillStyle = tunnelCol[idx];
+              ctx.fillText(tc, px, py);
+              continue;
+            }
+            const nx = ((c / (cols - 1)) * 2 - 1) * aspect;
+            const dist = Math.hypot(nx * 0.65, ny * 0.9);
+            const cellHash = hash(c * 1.7, r * 2.3);
+            const cellDelay = 0.2 + dist * 1.45 + cellHash * 1.15;
+            const cellAlpha = smooth(cellDelay, cellDelay + 0.55, t) * eyeFade;
+            if (cellAlpha <= 0.01) continue;
+
+            const e = sampleEye(nx * invZoom, ny * invZoom, blink);
+            if (e.inPupil || e.lum <= 0.03) continue;
+            const ditheredLum = clamp(e.lum + (cellHash - 0.5) * 0.065, 0.02, 1);
+            const ci = clamp(Math.round(ditheredLum * RL), 1, RL);
+            ctx.globalAlpha = cellAlpha;
+            ctx.fillStyle = `rgb(${e.r},${e.g},${e.b})`;
+            ctx.fillText(RAMP[ci], px, py);
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  canvas.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+  window.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    dragRotY += (e.clientX - lastX) * 0.008;
+    dragRotX = clamp(dragRotX + (e.clientY - lastY) * 0.005, -0.55, 0.75);
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  window.addEventListener('pointerup', () => { dragging = false; });
+
+  btnReplay.addEventListener('click', () => {
+    started = true;
+    start = performance.now(); dragRotY = 0; dragRotX = 0;
+  });
+  window.addEventListener('resize', resize);
+
+  initParticles();
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
